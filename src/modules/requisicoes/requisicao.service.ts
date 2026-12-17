@@ -1,4 +1,5 @@
 import { withTransaction, type Database, type QueryExecutor } from '../../db/pool';
+import { passengerPhone } from './passenger-phone';
 import { conflict, forbidden, invalidReference, notFound } from '../../shared/errors/app-error';
 import type { AuthContext } from '../auth/auth.types';
 import type { AuditMetadata } from '../auditoria/audit.types';
@@ -166,12 +167,14 @@ export class RequisitionService {
       if (complete && !monthly && valor === undefined) throw invalidReference('Informe o valor da encomenda antes de liberar.');
       return { monthly, requiresManagerApproval, centers: new Map<string,string>() };
     }
-    const employees = await client.query<{ id: string; centro_custo_id: string }>(`SELECT f.id,f.centro_custo_id FROM admtaxi.funcionarios f
+    const employees = await client.query<{ id: string; centro_custo_id: string; nome: string; telefone: string | null }>(`SELECT f.id,f.centro_custo_id,f.nome,f.telefone FROM admtaxi.funcionarios f
       JOIN admtaxi.centros_custo c ON c.empresa_id=f.empresa_id AND c.id=f.centro_custo_id AND c.ativo
       JOIN admtaxi.setores s ON s.empresa_id=c.empresa_id AND s.id=c.setor_id AND s.ativo
       WHERE f.empresa_id=$1 AND f.id=ANY($2::uuid[]) AND f.ativo AND NOT f.avulso FOR SHARE OF f,c,s`, [auth.empresaId,input.participantes.flatMap(p => p.funcionarioId ? [p.funcionarioId] : [])]);
     if (employees.rows.length!==input.participantes.filter(p=>p.funcionarioId).length || employees.rows.some(p => !centerAllowed(scope,p.centro_custo_id)))
       throw invalidReference('Revise os funcionarios e centros de custo ativos dentro do seu escopo.');
+    const missing = employees.rows.filter(p => !passengerPhone(p.telefone));
+    if (missing.length) throw invalidReference('Corrija o telefone com DDD no cadastro de: ' + missing.map(p => p.nome).join(', ') + '.');
     const centers = new Map(employees.rows.map(p => [p.id,p.centro_custo_id]));
     for (const person of input.participantes) {
       if (!person.avulso) continue;

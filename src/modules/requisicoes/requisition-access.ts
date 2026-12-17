@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { passengerPhone } from './passenger-phone';
 import type { MailConfig } from '../../config/env';
 import { withTransaction, type Database, type QueryExecutor } from '../../db/pool';
 import { AppError, conflict, forbidden, notFound, unavailable } from '../../shared/errors/app-error';
@@ -15,9 +16,8 @@ type AccessRow = {
 };
 
 export function whatsappPhone(phone: string | null): string | null {
-  const digits = (phone ?? '').replace(/\D/g, '');
-  if (/^[1-9]\d{9,10}$/.test(digits)) return `55${digits}`;
-  return /^55[1-9]\d{9,10}$/.test(digits) ? digits : null;
+  const national = passengerPhone(phone);
+  return national ? '55' + national : null;
 }
 
 function unavailableReason(row: AccessRow): string | null {

@@ -41,6 +41,16 @@ export function createAuthRouter(auth: AuthApplication, tokens: TokenService, pa
   });
 
   router.get('/empresas', asyncHandler(controller.companies));
+  if (tenants) {
+    const sessionAuth = createAuthenticate(tokens);
+    router.get('/sessao/empresas', sessionAuth, asyncHandler(async (req, res) => {
+      res.set('Cache-Control', 'no-store').json({ data: await tenants.myCompanies(requireAuthContext(req)) });
+    }));
+    router.post('/sessao/empresa', sessionAuth, validateBody(refreshSchema.extend({ empresaId: z.string().uuid() })),
+      asyncHandler(async (req, res) => {
+        res.set('Cache-Control', 'no-store').json({ data: await tenants.switchCompany(requireAuthContext(req), req.body) });
+      }));
+  }
   if (drivers && managers) router.post('/acesso', sensitiveRouteLimiter, validateBody(loginSchema.omit({ empresa: true })), asyncHandler(async (req, res) => {
     const session = await drivers.identify(req.body);
     if (session) { res.json({ data: session }); return; }

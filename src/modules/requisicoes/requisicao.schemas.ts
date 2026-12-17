@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { passengerPhone } from './passenger-phone';
 import { z } from 'zod';
 import { coordinate, passengerMoney } from '../corridas/itinerary';
 import { corridaCreateSchema, type CorridaCreateInput } from '../corridas/corrida.schemas';
@@ -8,9 +9,8 @@ import { conflict, invalidReference } from '../../shared/errors/app-error';
 
 export const addressSchema = z.object({ descricao: z.string().trim().min(3).max(1000),
   latitude: coordinate.pipe(z.number().min(-90).max(90)), longitude: coordinate.pipe(z.number().min(-180).max(180)) }).strict();
-const phoneSchema = z.string().trim().max(30).transform(v => {
-    const digits=v.replace(/\D/g,''); return /^55\d{10,11}$/.test(digits)?digits.slice(2):digits;
-  }).pipe(z.string().regex(/^\d{10,11}$/, 'Informe o telefone com DDD.'));
+const phoneSchema = z.string().trim().max(30).transform(v => passengerPhone(v) ?? '')
+  .pipe(z.string().min(1, 'Informe o telefone com DDD.'));
 const guestSchema = z.object({ id: z.string().uuid(), nome: z.string().trim().min(2).max(150),
   telefone: phoneSchema,
   email: z.email().trim().toLowerCase().max(254).optional(),

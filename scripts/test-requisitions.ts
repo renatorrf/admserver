@@ -57,6 +57,10 @@ export async function testRequisitions(pool: Pool,manager: AuthContext,gate: Aut
     ON CONFLICT DO NOTHING`,[manager.empresaId,supervisor.usuarioId,employeeIds.slice(0,2)]);
   const input=requisicaoSchema.parse({chave:randomUUID(),tipo:'IMEDIATA',participantes:employeeIds.slice(0,2).map(funcionarioId=>({funcionarioId,valor:'10.00'}))});
   const before=Number((await pool.query('SELECT count(*) FROM admtaxi.corridas WHERE empresa_id=$1',[manager.empresaId])).rows[0].count);
+  const testPhones=['34997650001','34997650002'];
+  await pool.query('UPDATE admtaxi.funcionarios SET telefone=NULL WHERE id=$1',[employeeIds[0]]);
+  await assert.rejects(service.create(supervisor,input,{}),/telefone com DDD/);
+  for (const [index,phone] of testPhones.entries()) await pool.query('UPDATE admtaxi.funcionarios SET telefone=$2 WHERE id=$1',[employeeIds[index],phone]);
   const created=await service.create(supervisor,input,{});
   assert.equal(created.status,'PENDENTE');
   assert.deepEqual(changes[0],{empresaId:manager.empresaId,id:created.id,solicitanteId:supervisor.usuarioId});
@@ -74,8 +78,10 @@ export async function testRequisitions(pool: Pool,manager: AuthContext,gate: Aut
   await assert.rejects(service.dispatch(manager,created.id,input.participantes,{}),{statusCode:403});
   await assert.rejects(service.dispatch(gate,created.id,input.participantes,{}),{statusCode:422});
   const participants=input.participantes.map((p,i)=>({...p,origem:{descricao:`Origem privada ${i}`,latitude:-18.9-i/100,longitude:-48.2},destino:{descricao:`Destino privado ${i}`,latitude:-18.8,longitude:-48.3}}));
-  const testPhones=['34997650001','34997650002'];
-  for (const [index,phone] of testPhones.entries()) await pool.query('UPDATE admtaxi.funcionarios SET telefone=$2 WHERE id=$1',[employeeIds[index],phone]);
+  await pool.query('UPDATE admtaxi.funcionarios SET telefone=$2 WHERE id=$1',[employeeIds[1],'997650002']);
+  await assert.rejects(service.dispatch(gate,created.id,participants,{}),/telefone com DDD/);
+  await pool.query('UPDATE admtaxi.funcionarios SET telefone=$2 WHERE id=$1',[employeeIds[1],testPhones[1]]);
+  await pool.query('UPDATE admtaxi.funcionarios SET telefone=$2 WHERE id=$1',[employeeIds[0],'(34) 99765 0001']);
   await pool.query(`INSERT INTO admtaxi.dispositivos_usuario(empresa_id,usuario_id,chave_dispositivo,plataforma,nome_dispositivo,navegador,modo_acesso,notificacoes_status)
     SELECT empresa_id,usuario_id,gen_random_uuid(),'ANDROID','Test','Android WebView (APK)','NAVEGADOR','BLOQUEADA'
     FROM admtaxi.funcionarios WHERE id=$1`,[employeeIds[1]]);

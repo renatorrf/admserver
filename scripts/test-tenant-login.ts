@@ -112,6 +112,17 @@ export async function testTenantLogin(pool: Pool, ok: (label: string) => void): 
     await assert.rejects(auth.refresh({ refreshToken: otherSession.refreshToken }), { statusCode: 401 });
     await assert.rejects(tenants.select({ selecaoToken: selection.selecaoToken, empresaId: a.id }), { statusCode: 401 });
     const newSession = await select((await postLogin(email, '778899')).selecaoToken, b.id);
+    const myUnits = (await request(app).get('/auth/sessao/empresas').auth(newSession.accessToken, { type: 'bearer' }).expect(200)).body.data;
+    assert.deepEqual(new Set(myUnits.map((u: { empresaId: string }) => u.empresaId)), new Set([a.id,b.id]));
+    const switchFrom = await select((await postLogin(email, '778899')).selecaoToken, b.id);
+    const switchTo = (empresaId: string) => request(app).post('/auth/sessao/empresa').auth(switchFrom.accessToken, { type: 'bearer' })
+      .send({ empresaId, refreshToken: switchFrom.refreshToken });
+    await switchTo(c.id).expect(403);
+    const switched = (await switchTo(a.id).expect(200)).body.data;
+    assert.equal(switched.usuario.usuarioId, created.id);
+    assert.equal(tokens.verifyAccess(switched.accessToken).empresaId, a.id);
+    await assert.rejects(auth.refresh({ refreshToken: switchFrom.refreshToken }), { statusCode: 401 });
+    ok('SESSION-SWITCH lists only linked units and rotates the session into the target membership');
     if (perfil === 'GERENTE') {
       const scopes = [];
       for (const tenant of [a, b]) {
