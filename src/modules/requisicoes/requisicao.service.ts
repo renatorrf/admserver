@@ -21,6 +21,24 @@ export class RequisitionService {
     private readonly rides: CorridaService, private readonly emails: TravelEmails,
     private readonly realtime?: RequisitionRealtimePublisher,
     private readonly whatsapp?: WhatsAppDelivery) {}
+  async myPassenger(auth: AuthContext, db: QueryExecutor = this.database) {
+    if (auth.perfil!=='GESTOR' && auth.perfil!=='GERENTE') throw forbidden();
+    const scope = await new OperationalScopeService(this.database).resolve(auth,db);
+    const row = (await db.query<{nome:string; telefone:string|null; funcionario:null|{
+      id:string; centroCustoId:string; ativo:boolean; nome:string; matricula:string; telefone:string|null;
+    }}>(`SELECT u.nome,u.telefone,CASE WHEN f.id IS NOT NULL THEN json_build_object(
+      'id',f.id,'nome',f.nome,'matricula',f.matricula,'telefone',f.telefone,'centroCustoId',f.centro_custo_id,
+      'ativo',COALESCE(f.ativo AND c.ativo AND s.ativo AND NOT f.avulso,FALSE),'setorNome',s.nome,
+      'enderecoPadrao',f.endereco_padrao,'latitudePadrao',f.latitude_padrao,'longitudePadrao',f.longitude_padrao) END AS funcionario
+      FROM admtaxi.usuarios u LEFT JOIN admtaxi.funcionarios f ON f.empresa_id=u.empresa_id AND f.usuario_id=u.id
+      LEFT JOIN admtaxi.centros_custo c ON c.empresa_id=f.empresa_id AND c.id=f.centro_custo_id
+      LEFT JOIN admtaxi.setores s ON s.empresa_id=c.empresa_id AND s.id=c.setor_id
+      WHERE u.empresa_id=$1 AND u.id=$2 AND u.ativo AND u.perfil=$3`,[auth.empresaId,auth.usuarioId,auth.perfil])).rows[0];
+    if (!row) throw forbidden();
+    if (row.funcionario && (!row.funcionario.ativo || !centerAllowed(scope,row.funcionario.centroCustoId)))
+      throw forbidden('Seu cadastro de transporte está inativo ou fora do seu escopo. Procure o gestor da unidade.');
+    return {...row,telefone:passengerPhone(row.telefone)};
+  }
   async list(auth: AuthContext, offset = 0): Promise<RequisitionRow[]> {
     this.authorize(auth);
     const result = await this.database.query<RequisitionRow>(`SELECT r.*,u.nome AS solicitante,${parcelCenterLabel},
@@ -57,6 +75,12 @@ export class RequisitionService {
       if (previous.rows[0]) {
         if (previous.rows[0].conteudo_hash!==commandHash(input)) throw conflict('Esta requisicao ja foi enviada com outros dados.');
         return previous.rows[0];
+      }
+      const own = input.participantes.filter(p=>p.avulso?.proprio);
+      if (own.length) {
+        const self = await this.myPassenger(auth,client);
+        if (own.length!==1 || self.funcionario || own[0]!.avulso!.nome!==self.nome.trim())
+          throw invalidReference('Revise seu cadastro em Sou passageiro.');
       }
       const { requiresManagerApproval } = await this.validate(client,auth,input);
       const status = auth.perfil === 'GESTOR' || !requiresManagerApproval ? 'AUTORIZADA' : 'PENDENTE';
@@ -105,7 +129,7 @@ export class RequisitionService {
         ? { ...approved, encomenda: { ...approved.encomenda, valor: approved.encomenda.valor ?? valorEncomenda } }
         : conferenceData(approved,participants);
       const { centers, monthly } = await this.validate(client,auth,data,true);
-      const resolved = await resolveGuests(client,auth.empresaId,row.id,data.participantes,async (id,before,after) => {
+      const resolved = await resolveGuests(client,auth.empresaId,row.id,row.solicitante_id,data.participantes,async (id,before,after) => {
         await this.audit.record(client,{...metadata,empresaId:auth.empresaId,usuarioId:auth.usuarioId,
           entidade:'funcionario',entidadeId:id,acao:'COMPLETAR_PRE_CADASTRO',dadosAnteriores:before,dadosNovos:after});
       });

@@ -3,7 +3,7 @@ import { conflict } from '../../shared/errors/app-error';
 import { completedGuestSchema, type RequisitionInput } from './requisicao.schemas';
 import { completeGuestAccess } from './guest-access';
 
-export async function resolveGuests(client: QueryExecutor, empresaId: string, requestId: string, participants: RequisitionInput['participantes'],
+export async function resolveGuests(client: QueryExecutor, empresaId: string, requestId: string, requesterId: string, participants: RequisitionInput['participantes'],
   audit: (id:string,before:Record<string,unknown>|null,after:Record<string,unknown>)=>Promise<void>) {
   const resolved = new Map<string,string>();
   // The same lock serializes admission across companies, including requests with several passengers.
@@ -19,6 +19,12 @@ export async function resolveGuests(client: QueryExecutor, empresaId: string, re
         OR admtaxi.normalizar_cadastro(telefone,'telefone')=$3 OR UPPER(matricula)=$4) FOR UPDATE`,
       [empresaId,guest.nome,guest.telefone,guest.matricula]);
     const found=existing.rows[0];
+    if (guest.proprio) {
+      const user = await client.query(`SELECT id FROM admtaxi.usuarios WHERE empresa_id=$1 AND id=$2
+        AND ativo AND perfil IN ('GESTOR','GERENTE') AND trim(nome)=$3 FOR UPDATE`,[empresaId,requesterId,guest.nome]);
+      if (!user.rowCount || (found && found.usuario_id!==requesterId))
+        throw conflict('Cadastro do solicitante divergente. Confira o funcionário na unidade antes de continuar.');
+    }
     if (found) {
       if (existing.rows.length!==1 || !found.mesmo_nome || !found.mesmo_telefone
         || (!found.avulso && (!found.mesma_matricula || found.centro_custo_id!==guest.centroCustoId)))
@@ -42,6 +48,9 @@ export async function resolveGuests(client: QueryExecutor, empresaId: string, re
           (empresa_id,centro_custo_id,nome,telefone,matricula,endereco_padrao,latitude_padrao,longitude_padrao,avulso)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8,FALSE) RETURNING *`,values);
     const employee=result.rows[0]!;
+    if (guest.proprio) {
+      await client.query('UPDATE admtaxi.funcionarios SET usuario_id=$3 WHERE empresa_id=$1 AND id=$2',[empresaId,employee.id,requesterId]);
+    }
     await completeGuestAccess(client,empresaId,requestId,employee,guest);
     const updated=(await client.query<Record<string,unknown>>('SELECT * FROM admtaxi.funcionarios WHERE empresa_id=$1 AND id=$2',[empresaId,employee.id])).rows[0]!;
     await audit(employee.id,found??null,updated);

@@ -13,6 +13,9 @@ import { unavailable } from '../../shared/errors/app-error';
 export function requisitionRouter(service: RequisitionService, access?: RequisitionAccessService, automaticWhatsApp = false): Router {
   const router = Router();
   router.use(authorize('GESTOR','GERENTE','PORTARIA'));
+  router.get('/meu-passageiro',authorize('GESTOR','GERENTE'),asyncHandler(async (req,res) => {
+    res.set('Cache-Control','no-store').json({data: await service.myPassenger(requireAuthContext(req))});
+  }));
   router.get('/',asyncHandler(async (req,res) => {
     const offset = z.coerce.number().int().min(0).max(100000).default(0).parse(req.query.offset);
     const auth = requireAuthContext(req);

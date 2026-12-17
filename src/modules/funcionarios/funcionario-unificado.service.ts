@@ -84,6 +84,20 @@ export class FuncionarioUnificadoService {
   async update(auth: AuthContext, id: string, input: FuncionarioUnificadoUpdateInput, metadata: AuditMetadata) {
     return withTransaction(this.database, async (client) => {
       const current = await this.getFrom(client, auth.empresaId, id, true);
+      if (current.usuarioId && (await client.query(
+        "SELECT id FROM admtaxi.usuarios WHERE empresa_id=$1 AND id=$2 AND perfil<>'FUNCIONARIO' FOR UPDATE",
+        [auth.empresaId,current.usuarioId])).rowCount) {
+        if (input.acesso?.senha || input.funcionario?.email)
+          throw invalidReference('Edite o acesso no cadastro de gestor ou supervisor.');
+        if (input.funcionario) {
+          await funcionarioDefinition.validateReferences?.(client, auth.empresaId, input.funcionario);
+          await this.updateEmployee(client, auth.empresaId, id, input.funcionario);
+        }
+        const updated = await this.getFrom(client, auth.empresaId, id);
+        await this.audit.record(client,{...metadata,empresaId:auth.empresaId,usuarioId:auth.usuarioId,
+          entidade:'funcionario',entidadeId:id,acao:'ATUALIZAR',dadosAnteriores:current,dadosNovos:updated});
+        return updated;
+      }
       const passwordHash = current.usuarioId && input.acesso?.senha ? await this.hashPassword(input.acesso.senha) : undefined;
       if (input.funcionario) await funcionarioDefinition.validateReferences?.(client, auth.empresaId, input.funcionario);
       let userId = current.usuarioId;

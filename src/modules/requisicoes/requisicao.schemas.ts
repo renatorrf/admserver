@@ -12,6 +12,7 @@ export const addressSchema = z.object({ descricao: z.string().trim().min(3).max(
 const phoneSchema = z.string().trim().max(30).transform(v => passengerPhone(v) ?? '')
   .pipe(z.string().min(1, 'Informe o telefone com DDD.'));
 const guestSchema = z.object({ id: z.string().uuid(), nome: z.string().trim().min(2).max(150),
+  proprio: z.literal(true).optional(),
   telefone: phoneSchema,
   email: z.email().trim().toLowerCase().max(254).optional(),
   centroCustoId: z.string().uuid('Selecione o centro de custo do pre-cadastro.'),
@@ -67,7 +68,8 @@ export function conferenceData(approved: RequisitionInput, participants: Requisi
   return { ...approved, participantes: approved.participantes.map(person => {
     const candidate = participants.find(p => passengerKey(p) === passengerKey(person));
     if (!candidate) throw conflict('Mantenha os funcionarios da requisicao autorizada.');
-    if (candidate.funcionarioId!==person.funcionarioId || candidate.avulso?.nome!==person.avulso?.nome
+    if (candidate.avulso?.proprio!==person.avulso?.proprio || (candidate.avulso?.proprio && candidate.avulso.email)
+      || candidate.funcionarioId!==person.funcionarioId || candidate.avulso?.nome!==person.avulso?.nome
       || (person.avulso?.telefone && candidate.avulso?.telefone!==person.avulso.telefone) || candidate.avulso?.centroCustoId!==person.avulso?.centroCustoId)
       throw conflict('Mantenha os passageiros e centros de custo da requisicao autorizada.');
     for (const field of ['origem','destino'] as const) {

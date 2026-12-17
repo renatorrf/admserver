@@ -360,4 +360,21 @@ export async function testRequisitions(pool: Pool,manager: AuthContext,gate: Aut
   assert.equal(new Set(sentEmails).size,sentEmails.length);assert(sentEmails.length>0);
   assert.equal((await pool.query("SELECT count(*) FROM admtaxi.emails_viagem WHERE status<>'ENVIADO'")).rows[0].count,'0');
   ok('TRAVEL-EMAIL recipient privacy, all four stages, unique notifications, SMTP retry, missing SMTP retention and successful retry');
+  for (const requester of [manager,supervisor]) {
+    const self=await service.myPassenger(requester);
+    assert.equal(self.funcionario,null);
+    const guest={id:randomUUID(),nome:self.nome,telefone:requester===manager?'34998123401':'34998123402',proprio:true,centroCustoId:center};
+    const own=requisicaoSchema.parse({chave:randomUUID(),tipo:'IMEDIATA',participantes:[{avulso:guest,valor:'10.00',
+      origem:participants[0]!.origem,destino:participants[0]!.destino}]});
+    const row=await service.create(requester,own,{});
+    assert.equal(row.status,requester===manager?'AUTORIZADA':'PENDENTE');
+    if (row.status==='PENDENTE') await service.decide(manager,row.id,{autorizar:true},{});
+    const completed={...own.participantes[0]!,avulso:{...own.participantes[0]!.avulso!,matricula:'AUTO'+requester.perfil,setorId:sector}};
+    await assert.rejects(service.dispatch(gate,row.id,[{...completed,avulso:{...completed.avulso,proprio:undefined}}],{}),{statusCode:409});
+    await service.dispatch(gate,row.id,[completed],{});
+    const next=await service.myPassenger(requester);
+    assert.equal(next.funcionario?.matricula,completed.avulso.matricula);
+    assert.equal((await pool.query('SELECT perfil FROM admtaxi.usuarios WHERE id=$1',[requester.usuarioId])).rows[0].perfil,requester.perfil);
+    ok('SELF passenger linked without changing the '+requester.perfil+' login');
+  }
 }
