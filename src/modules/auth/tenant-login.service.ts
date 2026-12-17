@@ -18,7 +18,7 @@ export class TenantLoginService {
 
   private async memberships(auth: AuthContext, db: Pool | PoolClient) {
     const result = await db.query<{ id: string; empresaId: string; nomeFantasia: string; codigoAcesso: string; perfil: AuthContext['perfil'] }>(
-      `WITH eligible AS NOT MATERIALIZED (
+      `WITH eligible AS (
          SELECT u.id,u.empresa_id,u.perfil,u.conta_gestor_id,u.conta_equipe_id,u.conta_motorista_id,u.conta_funcionario_id,
            e.nome_fantasia,e.codigo_acesso FROM admtaxi.usuarios u
          JOIN admtaxi.empresas e ON e.id=u.empresa_id AND e.ativo WHERE u.ativo
