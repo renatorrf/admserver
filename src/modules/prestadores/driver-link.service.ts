@@ -38,10 +38,20 @@ export class DriverLinkService {
         `INSERT INTO admtaxi.prestadores(empresa_id,usuario_id,nome,cpf,telefone,email,numero_cnh,validade_cnh,disponivel,ativo)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE) RETURNING id`,
         [auth.empresaId, user.id, source.nome, source.cpf, source.telefone, source.email, source.numero_cnh, source.validade_cnh, source.disponivel])).rows[0]!;
-      if (copyVehicle) await client.query(
-        `INSERT INTO admtaxi.veiculos(empresa_id,prestador_id,placa,marca,modelo,cor,ano,capacidade_passageiros,ativo)
-         SELECT $1,$2,placa,marca,modelo,cor,ano,capacidade_passageiros,TRUE FROM admtaxi.veiculos
-         WHERE empresa_id=$3 AND prestador_id=$4 AND ativo`, [auth.empresaId, provider.id, source.empresa_id, source.id]);
+      if (copyVehicle) {
+        const params = [auth.empresaId, provider.id, source.empresa_id, source.id];
+        await client.query(
+          `INSERT INTO admtaxi.veiculos(empresa_id,prestador_id,placa,marca,modelo,cor,ano,capacidade_passageiros,ativo)
+           SELECT $1,$2,placa,marca,modelo,cor,ano,capacidade_passageiros,TRUE FROM admtaxi.veiculos_com_vinculos
+           WHERE empresa_id=$3 AND $4=ANY(prestador_ids) AND ativo
+           ON CONFLICT (empresa_id,placa) DO NOTHING`, params);
+        await client.query(
+          `INSERT INTO admtaxi.veiculo_motoristas_adicionais(empresa_id,veiculo_id,prestador_id)
+           SELECT v.empresa_id,v.id,$2 FROM admtaxi.veiculos v
+           JOIN admtaxi.veiculos_com_vinculos origem ON origem.placa=v.placa AND origem.empresa_id=$3
+           WHERE v.empresa_id=$1 AND v.ativo AND v.prestador_id IS DISTINCT FROM $2
+             AND origem.ativo AND $4=ANY(origem.prestador_ids)`, params);
+      }
       await new AuditRepository(this.db).record(client, { ...metadata, empresaId: auth.empresaId, usuarioId: auth.usuarioId,
         entidade: 'prestador', entidadeId: provider.id, acao: 'VINCULAR_CONTA_MOTORISTA', dadosNovos: { contaId: accountId, copiarVeiculo: copyVehicle } });
       return { id: provider.id };

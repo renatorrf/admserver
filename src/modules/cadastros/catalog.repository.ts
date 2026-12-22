@@ -31,12 +31,13 @@ export class CatalogRepository {
     }
     for (const [key, column] of Object.entries(this.definition.filters ?? {})) {
       if (query[key] !== undefined) {
-        addCondition(`${column} = ?`, query[key]);
+        addCondition(this.definition.table === 'veiculos' && column === 'prestador_id'
+          ? '? = ANY(prestador_ids)' : `${column} = ?`, query[key]);
       }
     }
 
     const where = conditions.join(' AND ');
-    const table = `admtaxi.${this.definition.table}`;
+    const table = this.definition.table === 'veiculos' ? 'admtaxi.veiculos_com_vinculos' : `admtaxi.${this.definition.table}`;
     const countResult = await this.pool.query<{ total: string }>(
       `SELECT COUNT(*)::text AS total FROM ${table} WHERE ${where}`,
       values,
@@ -56,7 +57,7 @@ export class CatalogRepository {
   async findById(executor: QueryExecutor, empresaId: string, id: string): Promise<CatalogRecord | null> {
     const row = await queryOne<QueryResultRow>(
       executor,
-      `SELECT * FROM admtaxi.${this.definition.table} WHERE empresa_id = $1 AND id = $2`,
+      `SELECT * FROM admtaxi.${this.definition.table === 'veiculos' ? 'veiculos_com_vinculos' : this.definition.table} WHERE empresa_id = $1 AND id = $2`,
       [empresaId, id],
     );
     return row ? this.definition.mapRow(row) : null;
@@ -93,6 +94,12 @@ export class CatalogRepository {
       RETURNING *`,
       values,
     );
+    if (result.rowCount && this.definition.table === 'veiculos') {
+      if (input.prestadorId) await executor.query(
+        'DELETE FROM admtaxi.veiculo_motoristas_adicionais WHERE empresa_id=$1 AND veiculo_id=$2 AND prestador_id=$3',
+        [empresaId, id, input.prestadorId]);
+      return this.findById(executor, empresaId, id);
+    }
     return result.rows[0] ? this.definition.mapRow(result.rows[0]) : null;
   }
 

@@ -16,6 +16,7 @@ import express from 'express';
 import request from 'supertest';
 import pino from 'pino';
 import { createCorridaRouter } from '../src/modules/corridas/corrida.routes';
+import { CorridaRepository } from '../src/modules/corridas/corrida.repository';
 import { createErrorHandler } from '../src/shared/http/error-handler';
 import { createAuthenticate } from '../src/modules/auth/auth.middleware';
 import { TokenService } from '../src/modules/auth/token-service';
@@ -257,6 +258,29 @@ async function main(): Promise<void> {
     await service.accept(driver, a.id, { veiculoId: vehicles[winningIndex] }, {});
     assert.equal((await pool.query("SELECT COUNT(*) FROM admtaxi.corrida_eventos WHERE corrida_id=$1 AND tipo_evento='CORRIDA_ACEITA'", [a.id])).rows[0].count, '1');
     ok('TRIP-12 concurrent accept and same-driver retry');
+    const fleet = new PrestadorUnificadoService(pool, new AuditRepository(pool));
+    const otherIndex = 1 - winningIndex;
+    const second = providerIds[otherIndex]!;
+    const sharedId = vehicles[winningIndex]!;
+    await fleet.update(manager, second, { veiculo: { acao: 'EXISTENTE', veiculoId: sharedId } }, {});
+    for (const member of drivers) {
+      assert.deepEqual((await operations.listMyVehicles(member)).map(v => v.id), [sharedId]);
+    }
+    await assert.rejects(service.accept(drivers[otherIndex]!, legacyId, { veiculoId: sharedId }, {}),
+      { statusCode: 409, message: /Veículo em uso/ });
+    const duplicateVehicle = randomUUID();
+    await pool.query(`INSERT INTO admtaxi.veiculos(id,empresa_id,placa,marca,modelo,cor,ano,capacidade_passageiros)
+      SELECT $1,$2,placa,marca,modelo,cor,ano,capacidade_passageiros FROM admtaxi.veiculos WHERE id=$3`,
+      [duplicateVehicle, otherCompany, sharedId]);
+    await assert.rejects(new CorridaRepository(pool).lockVehicleForAcceptance(pool, otherCompany, duplicateVehicle),
+      { statusCode: 409, message: /Veículo em uso/ });
+    await pool.query('DELETE FROM admtaxi.veiculos WHERE id=$1', [duplicateVehicle]);
+    assert.equal((await service.get(manager, legacyId)).status, 'SOLICITADA');
+    await fleet.update(manager, second, { veiculo: { acao: 'DESVINCULAR' } }, {});
+    assert.equal((await operations.listMyVehicles(drivers[otherIndex]!)).length, 0);
+    assert.equal((await operations.listMyVehicles(driver))[0]?.id, sharedId);
+    await fleet.update(manager, second, { veiculo: { acao: 'EXISTENTE', veiculoId: vehicles[otherIndex]! } }, {});
+    ok('FLEET shared vehicle, exclusive active ride, rollback and independent unlink');
     const optimizationPosition = { latitude: -18.91, longitude: -48.27, versao: ride.itinerarioVersao! };
     let optimizationCalls = 0;
     let beforePlan: (() => Promise<void>) | undefined;

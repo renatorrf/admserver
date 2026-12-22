@@ -53,6 +53,7 @@ export const veiculoDefinition: CatalogDefinition = {
     id: row.id as string,
     empresaId: row.empresa_id as string,
     prestadorId: row.prestador_id as string | null,
+    prestadorIds: row.prestador_ids ?? (row.prestador_id ? [row.prestador_id] : []),
     placa: row.placa as string,
     marca: row.marca as string,
     modelo: row.modelo as string,

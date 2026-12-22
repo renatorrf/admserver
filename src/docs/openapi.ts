@@ -426,7 +426,7 @@ export const openApiDocument = {
     '/cadastros-unificados/veiculos': {
       get: {
         tags: ['Cadastros unificados'], summary: 'Pesquisa veiculos elegiveis para vinculo', security: bearerSecurity,
-        description: 'Retorna somente veiculos ativos da empresa autenticada e informa se estao livres ou ja vinculados ao prestador em edicao.',
+        description: 'Retorna veiculos ativos da empresa autenticada, inclusive os que podem ser compartilhados com outros motoristas.',
         parameters: [
           { name: 'busca', in: 'query', schema: { type: 'string' } },
           { name: 'prestadorId', in: 'query', schema: { type: 'string', format: 'uuid' } },
@@ -462,7 +462,7 @@ export const openApiDocument = {
         responses: {
           '201': { description: 'Cadastro unificado criado' },
           '403': { description: 'Acesso restrito a GESTOR' },
-          '409': { description: 'E-mail, CPF, CNH ou placa duplicada, ou veiculo ja vinculado' },
+          '409': { description: 'E-mail, CPF, CNH ou placa duplicada' },
           '422': { description: 'Dados invalidos ou referencia fora da empresa' },
         },
       },
@@ -479,7 +479,7 @@ export const openApiDocument = {
         requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PrestadorUnificadoUpdateInput' } } } },
         responses: {
           '200': { description: 'Cadastro unificado atualizado' }, '403': { description: 'Acesso restrito a GESTOR' },
-          '409': { description: 'Duplicidade ou veiculo ja vinculado' }, '422': { description: 'Dados invalidos ou referencia fora da empresa' },
+          '409': { description: 'Duplicidade' }, '422': { description: 'Dados invalidos ou referencia fora da empresa' },
         },
       },
     },

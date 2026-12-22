@@ -41,6 +41,7 @@ export interface CorridaAuditWriter {
 
 export interface CorridaStore {
   assertVehicleCapacity?(executor: QueryExecutor, empresaId: string, ride: CorridaRecord, veiculoId: string): Promise<void>;
+  lockVehicleForAcceptance?(executor: QueryExecutor, empresaId: string, vehicleId: string): Promise<void>;
   list(empresaId: string, scope: CorridaScope, query: CorridaListQuery): Promise<PaginatedResult<CorridaRecord>>;
   findAccessible(executor: QueryExecutor, empresaId: string, id: string, scope: CorridaScope): Promise<CorridaRecord | null>;
   findForUpdate(executor: QueryExecutor, empresaId: string, id: string, scope: CorridaScope): Promise<CorridaRecord | null>;
@@ -305,6 +306,7 @@ export class CorridaService {
       )) {
         throw invalidReference('Selecione um veiculo ativo vinculado ao prestador.');
       }
+      await this.repository.lockVehicleForAcceptance?.(client, auth.empresaId, vehicleId);
       await this.repository.assertVehicleCapacity?.(client, auth.empresaId, current, vehicleId);
 
       let offered = current;

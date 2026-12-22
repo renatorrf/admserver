@@ -91,6 +91,7 @@ export function createErrorHandler(logger: Logger, auditDatabase?: Pick<Pool, 'q
       if (error.code === '23505') {
         const constraint = 'constraint' in error && typeof error.constraint === 'string' ? error.constraint : '';
         const duplicateFields: Record<string, { campo: string; mensagem: string }> = {
+          corridas_veiculo_em_uso: { campo: 'veiculoId', mensagem: 'Este veículo já está em outra corrida. Aguarde a liberação ou selecione outro veículo.' },
           usuarios_empresa_email_unico: { campo: 'email', mensagem: 'Este e-mail ja esta cadastrado.' },
           prestadores_empresa_cpf_unico: { campo: 'cpf', mensagem: 'Este CPF ja esta cadastrado.' },
           prestadores_empresa_cnh_unico: { campo: 'numeroCnh', mensagem: 'Esta CNH ja esta cadastrada.' },

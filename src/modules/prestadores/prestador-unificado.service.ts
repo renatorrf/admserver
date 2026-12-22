@@ -3,7 +3,7 @@ import { cnhDate } from './cnh';
 import type { QueryResultRow } from 'pg';
 
 import { queryOne, type Database, type QueryExecutor, withTransaction } from '../../db/pool';
-import { conflict, invalidReference, notFound } from '../../shared/errors/app-error';
+import { invalidReference, notFound } from '../../shared/errors/app-error';
 import { INITIAL_ACCOUNT_PASSWORD } from '../../shared/validation/password';
 import { enqueueAccountWhatsApp } from '../requisicoes/whatsapp-account';
 import { paginate, type PaginatedResult } from '../../shared/pagination/pagination';
@@ -119,8 +119,9 @@ export class PrestadorUnificadoService {
     const total = Number(count.rows[0]?.total ?? 0);
     values.push(query.limite, (query.pagina - 1) * query.limite);
     const result = await this.database.query<QueryResultRow>(
-      `SELECT v.*, p.nome AS prestador_nome FROM admtaxi.veiculos v
-         LEFT JOIN admtaxi.prestadores p ON p.empresa_id = v.empresa_id AND p.id = v.prestador_id
+      `SELECT v.*, (SELECT string_agg(p.nome, ', ' ORDER BY p.nome) FROM admtaxi.prestadores p
+         WHERE p.empresa_id = v.empresa_id AND p.id = ANY(v.prestador_ids)) AS prestador_nome
+         FROM admtaxi.veiculos_com_vinculos v
         WHERE ${where} ORDER BY v.placa LIMIT $${values.length - 1} OFFSET $${values.length}`,
       values,
     );
@@ -130,7 +131,7 @@ export class PrestadorUnificadoService {
       capacidadePassageiros: row.capacidade_passageiros as number,
       prestadorId: row.prestador_id as string | null, prestadorNome: row.prestador_nome as string | null,
       ativo: row.ativo as boolean,
-      disponivelParaVinculo: row.prestador_id === null || row.prestador_id === query.prestadorId,
+      disponivelParaVinculo: true,
     })), total, query);
   }
 
@@ -178,7 +179,9 @@ export class PrestadorUnificadoService {
       [empresaId, vehicleId]);
     if (!vehicle) throw invalidReference('Selecione um veiculo ativo da mesma empresa.');
     if (vehicle.prestador_id && vehicle.prestador_id !== providerId) {
-      throw conflict('Este veiculo ja esta vinculado a outro prestador. Realize uma transferencia explicita.');
+      await client.query(`INSERT INTO admtaxi.veiculo_motoristas_adicionais (empresa_id,veiculo_id,prestador_id)
+        VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [empresaId, vehicleId, providerId]);
+      return;
     }
     await client.query('UPDATE admtaxi.veiculos SET prestador_id = $3 WHERE empresa_id = $1 AND id = $2',
       [empresaId, vehicleId, providerId]);
@@ -188,6 +191,7 @@ export class PrestadorUnificadoService {
     client: QueryExecutor, empresaId: string, providerId: string,
     vehicle: NonNullable<PrestadorUnificadoUpdateInput['veiculo']>,
   ): Promise<void> {
+    await client.query('DELETE FROM admtaxi.veiculo_motoristas_adicionais WHERE empresa_id = $1 AND prestador_id = $2', [empresaId, providerId]);
     await client.query('UPDATE admtaxi.veiculos SET prestador_id = NULL WHERE empresa_id = $1 AND prestador_id = $2', [empresaId, providerId]);
     if (vehicle.acao === 'DESVINCULAR') return;
     if (vehicle.acao === 'EXISTENTE') {
@@ -236,7 +240,7 @@ export class PrestadorUnificadoService {
     if (!provider) throw notFound('Prestador com acesso');
     const vehicles = await executor.query<QueryResultRow>(
       `SELECT id, placa, marca, modelo, cor, ano, capacidade_passageiros, ativo
-         FROM admtaxi.veiculos WHERE empresa_id = $1 AND prestador_id = $2 ORDER BY ativo DESC, placa`, [empresaId, id]);
+         FROM admtaxi.veiculos_com_vinculos WHERE empresa_id = $1 AND $2 = ANY(prestador_ids) ORDER BY ativo DESC, placa`, [empresaId, id]);
     const devices = await executor.query<QueryResultRow>(
       `SELECT id, dispositivo_descricao, user_agent, endpoint, ativo,
               ultimo_sucesso_em, ultima_falha_em, atualizado_em

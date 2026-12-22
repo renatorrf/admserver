@@ -1,4 +1,5 @@
 import type { QueryResultRow } from 'pg';
+import { conflict } from '../../shared/errors/app-error';
 import { commandHash, ItineraryRepository } from './itinerary.repository';
 import { employeeGlobalEvents, employeeLegacyEvents, employeePersonalEvents, employeeStopEvents, type EmployeeHistoryScope } from './employee-history';
 
@@ -478,11 +479,24 @@ export class CorridaRepository {
     if (provider.rowCount !== 1) return false;
     if (!veiculoId) return true;
     const vehicle = await executor.query(
-      `SELECT 1 FROM admtaxi.veiculos
-        WHERE empresa_id = $1 AND id = $2 AND prestador_id = $3 AND ativo = TRUE`,
+      `SELECT 1 FROM admtaxi.veiculos_com_vinculos
+        WHERE empresa_id = $1 AND id = $2 AND $3 = ANY(prestador_ids) AND ativo = TRUE`,
       [empresaId, veiculoId, prestadorId],
     );
     return vehicle.rowCount === 1;
+  }
+
+  async lockVehicleForAcceptance(executor: QueryExecutor, empresaId: string, vehicleId: string): Promise<void> {
+    const vehicle = await queryOne<{ placa: string }>(executor,
+      'SELECT placa FROM admtaxi.veiculos WHERE empresa_id=$1 AND id=$2 AND ativo FOR SHARE', [empresaId, vehicleId]);
+    if (!vehicle) throw conflict('Veículo indisponível.');
+    // A mesma placa tem IDs distintos por unidade. Consulte após obter o lock para ver o aceite concorrente.
+    await executor.query('SELECT pg_advisory_xact_lock(3701, hashtext($1))', [vehicle.placa]);
+    const busy = await executor.query(
+      `SELECT 1 FROM admtaxi.corridas c JOIN admtaxi.veiculos v ON v.empresa_id=c.empresa_id AND v.id=c.veiculo_id
+       WHERE v.placa=$1 AND c.status IN ('ACEITA','EM_DESLOCAMENTO','AGUARDANDO_PASSAGEIRO','EM_CORRIDA') LIMIT 1`,
+      [vehicle.placa]);
+    if (busy.rowCount) throw conflict('Veículo em uso. Aguarde o fim da corrida ou escolha outro veículo.');
   }
 
   async validateEmployeeAndCenter(

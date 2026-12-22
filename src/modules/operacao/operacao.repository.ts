@@ -280,14 +280,14 @@ export class OperacaoRepository {
   async listMyVehicles(auth: AuthContext): Promise<VeiculoLookup[]> {
     if (auth.contaMotoristaId) return (await this.database.query<VeiculoLookup>(
       `SELECT v.id,v.placa,v.marca,v.modelo,v.cor,v.capacidade_passageiros AS "capacidadePassageiros",v.empresa_id AS "empresaId",m.empresa_nome AS "empresaNome"
-       FROM admtaxi.veiculos v JOIN admtaxi.motorista_vinculos_ativos m ON m.empresa_id=v.empresa_id AND m.prestador_id=v.prestador_id
+       FROM admtaxi.veiculos_com_vinculos v JOIN admtaxi.motorista_vinculos_ativos m ON m.empresa_id=v.empresa_id AND m.prestador_id=ANY(v.prestador_ids)
        WHERE m.conta_id=$1 AND m.empresa_id=$2 AND m.usuario_id=$3 AND v.ativo ORDER BY m.empresa_nome,v.placa,v.id`, [auth.contaMotoristaId, auth.empresaId, auth.usuarioId])).rows;
     const result = await this.database.query<VeiculoLookup>(
       `SELECT v.id, v.placa, v.marca, v.modelo, v.cor,
               v.capacidade_passageiros AS "capacidadePassageiros"
-         FROM admtaxi.veiculos v
+         FROM admtaxi.veiculos_com_vinculos v
          JOIN admtaxi.prestadores p
-           ON p.empresa_id = v.empresa_id AND p.id = v.prestador_id
+           ON p.empresa_id = v.empresa_id AND p.id = ANY(v.prestador_ids)
         WHERE v.empresa_id = $1 AND p.usuario_id = $2
           AND v.ativo = TRUE AND p.ativo = TRUE
         ORDER BY v.placa`,
@@ -329,8 +329,8 @@ export class OperacaoRepository {
       values.push(`%${query.busca}%`);
       conditions.push(`(p.nome ILIKE $${values.length} OR p.cpf ILIKE $${values.length}
         OR p.telefone ILIKE $${values.length} OR p.numero_cnh ILIKE $${values.length}
-        OR EXISTS (SELECT 1 FROM admtaxi.veiculos v WHERE v.empresa_id = p.empresa_id
-          AND v.prestador_id = p.id AND v.placa ILIKE $${values.length}))`);
+        OR EXISTS (SELECT 1 FROM admtaxi.veiculos_com_vinculos v WHERE v.empresa_id = p.empresa_id
+          AND p.id = ANY(v.prestador_ids) AND v.placa ILIKE $${values.length}))`);
     }
     const where = conditions.join(' AND ');
     const count = await this.database.query<{ total: string }>(
